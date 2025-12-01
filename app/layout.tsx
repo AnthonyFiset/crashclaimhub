@@ -50,8 +50,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* TrustedForm script to capture certificate URL */}
         <Script
           id="trustedform-script"
-          src="https://api.trustedform.com/trustedform.js?provide_referrer=true&field=xxTrustedFormCertUrl"
-          strategy="afterInteractive"
+          src="https://api.trustedform.com/trustedform.js?provide_referrer=true&field=trustedform_cert_url"
+          strategy="beforeInteractive"
         />
         {/* Bridge hidden input value (created by TrustedForm) to window.TrustedFormCertUrl */}
         <Script id="trustedform-bridge" strategy="afterInteractive">
@@ -59,9 +59,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             (function bridgeTrustedForm(){
               function updateFromHidden(){
                 try {
-                  var el = document.querySelector('input[name="xxTrustedFormCertUrl"]') || document.getElementById('xxTrustedFormCertUrl');
+                  var el = document.querySelector('input[name="trustedform_cert_url"]');
                   if (el && el.value) {
                     window.TrustedFormCertUrl = el.value;
+                    try { if (typeof sessionStorage !== 'undefined') { sessionStorage.setItem('trustedform_cert_url', el.value); } } catch(e){}
                   }
                 } catch(e) {}
               }
@@ -167,8 +168,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             })();
           `}
         </Script>
-        {/* Ensure TrustedForm hidden input exists for script to populate */}
-        <input type="hidden" id="xxTrustedFormCertUrl" name="xxTrustedFormCertUrl" />
         {children}
       </body>
     </html>

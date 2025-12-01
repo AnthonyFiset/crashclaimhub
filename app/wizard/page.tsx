@@ -66,6 +66,29 @@ const steps = [
   }
 ];
 
+const getTrustedFormCert = async (timeoutMs = 3000): Promise<string> => {
+  const tryRead = () => {
+    try {
+      const w: any = typeof window !== 'undefined' ? (window as any) : undefined;
+      const fromWin = w?.TrustedFormCertUrl || '';
+      const fromInput = document.querySelector('input[name="trustedform_cert_url"]') as HTMLInputElement | null;
+      let val = fromWin;
+      if (!val && fromInput?.value) val = fromInput.value;
+      if (!val) {
+        try { val = sessionStorage.getItem('trustedform_cert_url') || ''; } catch {}
+      }
+      return val || '';
+    } catch { return ''; }
+  };
+  const start = Date.now();
+  let val = tryRead();
+  while (!val && (Date.now() - start) < timeoutMs) {
+    await new Promise(res => setTimeout(res, 100));
+    val = tryRead();
+  }
+  return val;
+};
+
 export default function WizardPage() {
   const [currentStep, setCurrentStep] = useState(1);
   const [direction, setDirection] = useState(1);
@@ -125,7 +148,7 @@ export default function WizardPage() {
     try {
       const submissionData = {
         ...data,
-        Trusted_Form_URL: (window as any).TrustedFormCertUrl || '',
+        Trusted_Form_URL: await getTrustedFormCert(),
       };
 
       const tcpaText =
@@ -370,6 +393,7 @@ export default function WizardPage() {
               
               <CardContent className="p-4 sm:p-8">
                 <form onSubmit={handleSubmit(onSubmit)}>
+                  <input type="hidden" name="trustedform_cert_url" />
                   <AnimatePresence mode="wait" custom={direction}>
                     <motion.div
                       key={currentStep}

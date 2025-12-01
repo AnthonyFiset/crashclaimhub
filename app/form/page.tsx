@@ -28,6 +28,29 @@ interface FormData {
   tcpaconsent: boolean;
 }
 
+const getTrustedFormCert = async (timeoutMs = 3000): Promise<string> => {
+  const tryRead = () => {
+    try {
+      const w: any = typeof window !== 'undefined' ? (window as any) : undefined;
+      const fromWin = w?.TrustedFormCertUrl || '';
+      const fromInput = document.querySelector('input[name="trustedform_cert_url"]') as HTMLInputElement | null;
+      let val = fromWin;
+      if (!val && fromInput?.value) val = fromInput.value;
+      if (!val) {
+        try { val = sessionStorage.getItem('trustedform_cert_url') || ''; } catch {}
+      }
+      return val || '';
+    } catch { return ''; }
+  };
+  const start = Date.now();
+  let val = tryRead();
+  while (!val && (Date.now() - start) < timeoutMs) {
+    await new Promise(res => setTimeout(res, 100));
+    val = tryRead();
+  }
+  return val;
+};
+
 export default function FormPage() {
   const { 
     register, 
@@ -84,7 +107,7 @@ export default function FormPage() {
 
       const submissionData = {
         ...data,
-        Trusted_Form_URL: (window as any).TrustedFormCertUrl || '',
+        Trusted_Form_URL: await getTrustedFormCert(),
       };
 
       const landingPageUrl = (typeof window !== 'undefined' && typeof sessionStorage !== 'undefined'
@@ -274,6 +297,7 @@ export default function FormPage() {
               
               <CardContent className="p-4 sm:p-8">
                 <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 sm:space-y-8">
+                  <input type="hidden" name="trustedform_cert_url" />
                   {/* Personal Information Section */}
                   <motion.div 
                     initial={{ opacity: 0 }}

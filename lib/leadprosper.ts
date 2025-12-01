@@ -96,8 +96,8 @@ function sanitizeLandingUrl(raw: string | undefined): string | undefined {
     } else {
       return undefined;
     }
-    // Normalize to full URL without hash fragments
-    const normalized = `${u.protocol}//${u.hostname}${u.pathname}${u.search}`;
+    // Normalize to full URL without query/hash (strip parameters)
+    const normalized = `${u.protocol}//${u.hostname}${u.pathname}`;
     return normalized;
   } catch {
     return undefined;
@@ -196,6 +196,30 @@ export async function submitLeadToLeadProsper(
   extra: LeadProsperExtraContext = {}
 ): Promise<LeadProsperResponse> {
   // Robust attribution fallback (read directly at submit time if not provided)
+  // Last-resort: short wait for TrustedForm if empty, to handle race conditions
+  async function waitForTrustedForm(timeoutMs = 2000): Promise<string> {
+    const tryRead = () => {
+      try {
+        const w: any = typeof window !== 'undefined' ? (window as any) : undefined;
+        const winVal = w?.TrustedFormCertUrl || '';
+        let fromInput = '';
+        try {
+          const input = document.querySelector('input[name="trustedform_cert_url"]') as HTMLInputElement | null;
+          if (input?.value) fromInput = input.value;
+        } catch {}
+        let fromSession = '';
+        try { if (typeof sessionStorage !== 'undefined') { fromSession = sessionStorage.getItem('trustedform_cert_url') || ''; } } catch {}
+        return winVal || fromInput || fromSession || '';
+      } catch { return ''; }
+    }
+    const start = Date.now();
+    let v = tryRead();
+    while (!v && (Date.now() - start) < timeoutMs) {
+      await new Promise(r => setTimeout(r, 100));
+      v = tryRead();
+    }
+    return v || '';
+  }
   let overrideEndpoint = '';
   let overrideCamp = '';
   let overrideSupp = '';
@@ -220,17 +244,21 @@ export async function submitLeadToLeadProsper(
         extra.clickId = cookieClick || storedClick || qsClick || undefined;
       }
       if (!extra.trustedFormCertUrl) {
-        // Fallback: read from window or hidden input
+        // Fast read; if empty, wait briefly
         try {
           const w: any = window as any;
           const fromWin = w.TrustedFormCertUrl || '';
           let fromInput = '';
-          const byName = document.querySelector('input[name="xxTrustedFormCertUrl"]') as HTMLInputElement | null;
-          const byId = document.getElementById('xxTrustedFormCertUrl') as HTMLInputElement | null;
-          if (byName && byName.value) fromInput = byName.value;
-          else if (byId && byId.value) fromInput = byId.value;
-          extra.trustedFormCertUrl = fromWin || fromInput || undefined;
+          const input = document.querySelector('input[name="trustedform_cert_url"]') as HTMLInputElement | null;
+          if (input?.value) fromInput = input.value;
+          let fromSession = '';
+          try { if (typeof sessionStorage !== 'undefined') { fromSession = sessionStorage.getItem('trustedform_cert_url') || ''; } } catch {}
+          extra.trustedFormCertUrl = fromWin || fromInput || fromSession || undefined;
         } catch {}
+        if (!extra.trustedFormCertUrl) {
+          const waited = await waitForTrustedForm(2000);
+          if (waited) extra.trustedFormCertUrl = waited;
+        }
       }
       // Buyer overrides (e.g., DG)
       if (typeof sessionStorage !== 'undefined') {

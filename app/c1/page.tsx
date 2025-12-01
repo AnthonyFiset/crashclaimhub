@@ -68,6 +68,31 @@ export default function ChatPage() {
   const inputContainerRef = useRef<HTMLDivElement>(null);
   const hasSubmittedRef = useRef<boolean>(false);
 
+  // Validators/formatters for display and submission
+  const normalizePhone = (v: string) => (v || '').replace(/\D/g, '');
+  const isValidPhone = (v: string) => normalizePhone(v).length >= 10;
+  const normalizeZip = (v: string) => (v || '').replace(/\D/g, '').slice(0, 5);
+  const isValidZip = (v: string) => /^\d{5}$/.test(normalizeZip(v));
+  const isValidEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((v || '').trim());
+  const formatPhonePretty = (digits: string) => {
+    const d = digits.slice(0, 10);
+    if (d.length <= 3) return d;
+    if (d.length <= 6) return `(${d.slice(0,3)}) ${d.slice(3)}`;
+    return `(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6,10)}`;
+  };
+  const formatInputForDisplay = (value: string) => {
+    if (currentStep === 8) {
+      const digits = normalizePhone(value);
+      return formatPhonePretty(digits);
+    }
+    if (currentStep === 9) {
+      return (value || '').trim().toLowerCase();
+    }
+    if (currentStep === 10) {
+      return normalizeZip(value);
+    }
+    return value;
+  };
   const conversationFlow = [
     {
       text: "Hi! I'm Sarah, your legal assistant. I'm here to help you with your motor vehicle accident case. Let me ask you a few quick questions to see if we can help you. This will only take 2-3 minutes. 👋",
@@ -271,7 +296,7 @@ export default function ChatPage() {
         try {
           hasSubmittedRef.current = true;
           const tcpaText = "By clicking 'I agree', you consent to receive calls and texts from 1-800-TheLaw2 and/or Los Defensores using automated technology. We may contact you at any time. Consent is not required to get services.";
-          const trustedFormCertUrl = (window as any).TrustedFormCertUrl || '';
+          const trustedFormCertUrl = await resolveTrustedFormCert();
           const landingPageUrl = (typeof window !== 'undefined' && typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem('landing_page_url') || window.location.href) : '');
           const resp = await submitLeadToLeadProsper(
             {
@@ -317,6 +342,29 @@ export default function ChatPage() {
   const handleInputSubmit = () => {
     if (!currentInput.trim()) return;
     const userMessage: Message = { id: Date.now(), text: currentInput, isBot: false, timestamp: new Date() };
+    // Validate & normalize for steps that require strict formats
+    if (currentStep === 8) { // phone
+      if (!isValidPhone(currentInput)) {
+        setMessages(prev => [...prev, userMessage, { id: Date.now() + 1, text: 'Please enter a valid phone number (10+ digits).', isBot: true, timestamp: new Date() }]);
+        scrollToBottomDeferred();
+        setCurrentInput('');
+        return;
+      }
+    } else if (currentStep === 9) { // email
+      if (!isValidEmail(currentInput)) {
+        setMessages(prev => [...prev, userMessage, { id: Date.now() + 1, text: 'Please enter a valid email address.', isBot: true, timestamp: new Date() }]);
+        scrollToBottomDeferred();
+        setCurrentInput('');
+        return;
+      }
+    } else if (currentStep === 10) { // zip
+      if (!isValidZip(currentInput)) {
+        setMessages(prev => [...prev, userMessage, { id: Date.now() + 1, text: 'Please enter a valid 5-digit ZIP code.', isBot: true, timestamp: new Date() }]);
+        scrollToBottomDeferred();
+        setCurrentInput('');
+        return;
+      }
+    }
     setMessages(prev => [...prev, userMessage]);
     scrollToBottomDeferred();
     const newFormData = { ...formData };
@@ -341,8 +389,33 @@ export default function ChatPage() {
     return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
   };
 
+  const resolveTrustedFormCert = async (timeoutMs = 1500): Promise<string> => {
+    const tryRead = () => {
+      try {
+        const w: any = window as any;
+        const fromWin = w.TrustedFormCertUrl || '';
+        const input = document.querySelector('input[name="trustedform_cert_url"]') as HTMLInputElement | null;
+        let fromSession = '';
+        try { if (typeof sessionStorage !== 'undefined') { fromSession = sessionStorage.getItem('trustedform_cert_url') || ''; } } catch {}
+        const value = fromWin || input?.value || fromSession || '';
+        if (value && input && !input.value) input.value = value;
+        return value;
+      } catch { return ''; }
+    };
+    const start = Date.now();
+    let val = tryRead();
+    while (!val && (Date.now() - start) < timeoutMs) {
+      await new Promise(r => setTimeout(r, 100));
+      val = tryRead();
+    }
+    return val || '';
+  };
+
   return (
     <div className="min-h-screen bg-white text-black overflow-x-hidden">
+      <form className="hidden" aria-hidden="true">
+        <input type="hidden" name="trustedform_cert_url" />
+      </form>
       {/* Background Effects */}
       <div className="absolute inset-0">
         <div className="absolute top-0 left-1/4 w-48 h-48 sm:w-96 sm:h-96 bg-[#0059AF]/5 rounded-full blur-3xl"></div>
@@ -450,7 +523,21 @@ export default function ChatPage() {
             <div ref={inputContainerRef} className="border-t border-gray-200 p-6 bg-white/60 backdrop-blur-sm">
               <div className="flex items-center gap-4">
                 <div className="flex-1 relative">
-                  <Input ref={inputRef} type={inputType === 'phone' ? 'tel' : inputType} value={currentInput} onChange={(e) => setCurrentInput(e.target.value)} onKeyPress={handleKeyPress} placeholder={inputPlaceholder} className="w-full px-6 py-4 border-2 border-gray-300 rounded-2xl focus:ring-2 focus:ring-[#0059AF]/20 focus:border-[#0059AF] bg-white/90 backdrop-blur-sm text-[#37414B] placeholder-gray-500 font-medium" />
+                  <Input
+                    ref={inputRef}
+                    type={inputType === 'phone' ? 'tel' : inputType}
+                    value={currentInput}
+                    onChange={(e) => setCurrentInput(formatInputForDisplay(e.target.value))}
+                    onKeyPress={handleKeyPress}
+                    placeholder={inputPlaceholder}
+                    inputMode={(inputType === 'phone' || currentStep === 10) ? 'numeric' as any : undefined}
+                    pattern={(inputType === 'phone' || currentStep === 10) ? '\\d*' : undefined}
+                    maxLength={currentStep === 8 ? 14 : currentStep === 10 ? 5 : undefined}
+                    autoCorrect={currentStep === 9 ? 'off' : undefined}
+                    autoCapitalize={currentStep === 9 ? 'none' : undefined}
+                    autoComplete={currentStep === 9 ? 'email' : 'off'}
+                    className="w-full px-6 py-4 border-2 border-gray-300 rounded-2xl focus:ring-2 focus:ring-[#0059AF]/20 focus:border-[#0059AF] bg-white/90 backdrop-blur-sm text-[#37414B] placeholder-gray-500 font-medium"
+                  />
                 </div>
                 <Button onClick={handleInputSubmit} disabled={!currentInput.trim()} className="w-14 h-14 rounded-2xl bg-gradient-to-r from-[#0059AF] to-[#37414B] hover:from-[#004494] hover:to-[#2a323a] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center p-0 shadow-xl border-0">
                   <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">

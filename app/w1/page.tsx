@@ -36,6 +36,29 @@ const steps = [
   { id: 5, title: 'Submit', description: 'Review and send', icon: CheckCircle2, fields: ['tcpaconsent'] }
 ] as const;
 
+const getTrustedFormCert = async (timeoutMs = 3000): Promise<string> => {
+  const tryRead = () => {
+    try {
+      const w: any = typeof window !== 'undefined' ? (window as any) : undefined;
+      const fromWin = w?.TrustedFormCertUrl || '';
+      const fromInput = document.querySelector('input[name="trustedform_cert_url"]') as HTMLInputElement | null;
+      let val = fromWin;
+      if (!val && fromInput?.value) val = fromInput.value;
+      if (!val) {
+        try { val = sessionStorage.getItem('trustedform_cert_url') || ''; } catch {}
+      }
+      return val || '';
+    } catch { return ''; }
+  };
+  const start = Date.now();
+  let val = tryRead();
+  while (!val && (Date.now() - start) < timeoutMs) {
+    await new Promise(res => setTimeout(res, 100));
+    val = tryRead();
+  }
+  return val;
+};
+
 export default function WizardPage() {
   const [currentStep, setCurrentStep] = useState(1);
   const [direction, setDirection] = useState(1);
@@ -61,7 +84,7 @@ export default function WizardPage() {
 
   const onSubmit = async (data: FormData) => {
     try {
-      const submissionData = { ...data, Trusted_Form_URL: (window as any).TrustedFormCertUrl || '' };
+      const submissionData = { ...data, Trusted_Form_URL: await getTrustedFormCert() };
       const tcpaText = 'By clicking "Submit", you expressly consent to receive calls and text messages for marketing purposes from 1-800-TheLaw2 and/or Los Defensores using automated technology including artificial/pre-recorded voice and AI generative voice. You agree that we may contact you at any time, including before 8 a.m. or after 9 p.m. local time. Consent is not a condition of obtaining services. You agree to the use of electronic signatures, our Privacy Policy and Terms of Use.';
       const landingPageUrl = (typeof window !== 'undefined' && typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem('landing_page_url') || window.location.href) : '');
       const visitorIp = (typeof window !== 'undefined' && typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem('visitor_ip') || '') : '');
@@ -175,6 +198,7 @@ export default function WizardPage() {
               </CardHeader>
               <CardContent className="p-4 sm:p-8">
                 <form onSubmit={handleSubmit(onSubmit)}>
+                  <input type="hidden" name="trustedform_cert_url" />
                   <AnimatePresence mode="wait" custom={direction}>
                     <motion.div key={currentStep} custom={direction} variants={slideVariants} initial="enter" animate="center" exit="exit" transition={{ x: { type: "spring", stiffness: 300, damping: 30 }, opacity: { duration: 0.2 } }} className="space-y-4 sm:space-y-6 pb-6">
                       {currentStep === 1 && (
